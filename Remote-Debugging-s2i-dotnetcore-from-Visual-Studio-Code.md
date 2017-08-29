@@ -1,8 +1,10 @@
+Note: Now updating for .NET Core 2.0
+
 At first sync the source code between a pod and your local directory.
 
 ```
 $ export POD_NAME=dotnetcoredemo-1-xxxxx
-$ oc rsync $POD_NAME:/opt/app-root/src ./
+$ oc rsync $POD_NAME:/opt/app-root/app ./
 ```
 
 Then install vsdbg. The vsdbg is renamed from clrdbg.
@@ -12,24 +14,37 @@ Then install vsdbg. The vsdbg is renamed from clrdbg.
 
 The vsdbg has an install command line, but it requires `unzip` command which s2i-dotnetcore image doesn't have.
 ```
-$ curl -sSL https://aka.ms/getvsdbgsh | bash /dev/stdin -v latest -l ~/vsdbg
+$  $ oc rsh $POD_NAME 
+sh-4.2$ curl -sSL https://aka.ms/getvsdbgsh | bash /dev/stdin -v latest -l ~/vsdbg
+Info: Creating install directory
+Using arguments
+    Version                    : 'latest'
+    Location                   : '/opt/app-root/vsdbg'
+    SkipDownloads              : 'false'
+    LaunchVsDbgAfter           : 'false'
+    RemoveExistingOnUpgrade    : 'false'
+Info: Using vsdbg version '15.1.10630.1'
+Info: Previous installation at /opt/app-root/vsdbg not found
+Info: Using Runtime ID 'linux-x64'
+Downloading https://vsdebugger.azureedge.net/vsdbg-15-1-10630-1/vsdbg-linux-x64.zip
+unzip command not found. Install unzip for this script to work.
 ```
 
 So I download and unzip the binary on my laptop and transfer them to the pod.
 
 ```
-$ wget  https://vsdebugger.azureedge.net/vsdbg-15-1-10310-1/vsdbg-rhel.7.2-x64.zip
-$ unzip vsdbg-rhel.7.2-x64.zip -d vsdbg
-$ oc rsync ./vsdbg $POD_NAME:/opt/app-root/src/
-$ oc exec $POD_NAME --  chmod +x /opt/app-root/src/vsdbg/vsdbg
+$ curl -sSL https://aka.ms/getvsdbgsh | bash /dev/stdin -v latest -l ./vsdbg -r linux-x64
+$ oc rsync ./vsdbg $POD_NAME:/opt/app-root/app/
 ```
-Then retrieve the PID of dotnet process. In the below case, PID is `86`.
+
+Then retrieve the PID of dotnet process. In the below case, PID is `1`.
+
 ```
-$ oc exec $POD_NAME -- ps aux 
-USER        PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
-default       1  0.3  0.2 3046960 37700 ?       SLsl Apr30   2:25 dotnet run -f netcoreapp1.1
-default      86  0.0  0.8 21465492 143048 ?     SLl  Apr30   0:07 /opt/rh/rh-dotnetcore11/root/usr/lib64/dotnetcore/dotnet exec --additionalprobingpath /opt/app-root/.nuget/packages /opt/app-root/src/bin/Debug/netcoreapp1.1/src.dll
-default     367  0.0  0.0  49012  1688 ?        Rs   02:25   0:00 ps aux
+$ oc exec $POD_NAME -- ps aux
+USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+1000070+     1  0.8  2.4 11898676 95664 ?      SLsl 16:16   0:08 dotnet app.dll
+1000070+   617  0.0  0.0  49024  1696 ?        Rs   16:33   0:00 ps aux
+
 ```
 
 Now the pod is prepared to debug. Open the synced directory with Visual Studio code.
@@ -45,21 +60,22 @@ Edit `launch.json` like below:
         {
             "name": ".NET Core Docker Remote Attach",
             "type": "coreclr",
-            "request": "attach",
-            "processId": "86", //retrieved PID
+            "request": "attach", 
+            "processId": "1",
             "pipeTransport": {
-                "pipeProgram": "oc",
-                "pipeArgs": [ "exec", "-it", "dotnetcoredemo-1-xxxxx", "--"], //specified the POD name
-                "quoteArgs":false,
-                "debuggerPath": "/opt/app-root/src/vsdbg/vsdbg",
+                "pipeProgram": "oc", 
+                "pipeArgs": [ "exec", "-it", "<POD_NAME>", "--"], 
+                "quoteArgs":false, 
+                "debuggerPath": "/opt/app-root/app/vsdbg/vsdbg", 
                 "pipeCwd": "${workspaceRoot}"
             },
-            "sourceFileMap": {
-                "/opt/app-root/src": "${workspaceRoot}"
-            }
+            "justMyCode":false,
+            "sourceFileMap": { "/opt/app-root/src/app": "${workspaceRoot}"}
         }
     ]
 }
 ```
+
+The key of ``sourceFileMap`` should be the build directory. "/opt/app-root/src/app" is for the value for runtime image.
 
 Now you can start remote debugging, with F5 or debug menu on Visual Studio code.
